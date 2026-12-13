@@ -46,4 +46,15 @@ object CommandRouter {
         if (cmd == "home" || cmd == "go home") { if (!needA11y()) { a!!.home(); say("Home") }; return true }
         return false
     }
+
+    fun launchApp(c: Context, spoken: String): Boolean {
+        val pm = c.packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        val s = spoken.lowercase().trim()
+        val hit = apps.firstOrNull { it.loadLabel(pm).toString().lowercase() == s }
+            ?: apps.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(s) }
+            ?: apps.firstOrNull { s.contains(it.loadLabel(pm).toString().lowercase()) }
+        val i = hit?.let { pm.getLaunchIntentForPackage(it.activityInfo.packageName) } ?: return false
+        return try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: Exception) { false }
+    }
 }

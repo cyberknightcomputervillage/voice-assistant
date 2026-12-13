@@ -111,9 +111,18 @@ class ListenService : Service() {
         if (cmd == "stop" || cmd == "stop listening") { speak("Okay, going to sleep."); h.postDelayed({ stopSelf() }, 1500); running = false; return true }
         if (!CommandRouter.handle(this, cmd) { speak(it) }) {
             Toast.makeText(this, "Thinking…", Toast.LENGTH_SHORT).show()
-            AiClient.ask(prefs, cmd) { speak(it) }
+            AiClient.ask(prefs, cmd) { reply ->
+                if (reply.trim().trim('.', '!').equals("TASK", true)) runAgent(cmd) else speak(reply)
+            }
         }
         return true
+    }
+
+    private fun runAgent(task: String) {
+        if (AssistAccessibilityService.instance == null) { speak("Please turn on Voice Assistant control in Accessibility settings."); return }
+        sr?.destroy(); mute(false)
+        Toast.makeText(this, "Working on it…", Toast.LENGTH_SHORT).show()
+        Agent.run(this, prefs, task) { speak(it) }
     }
 
     private fun speak(t: String) {
