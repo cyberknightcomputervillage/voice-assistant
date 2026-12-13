@@ -4,6 +4,7 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.*
 import android.speech.*
 import android.speech.tts.TextToSpeech
@@ -26,6 +27,20 @@ class ListenService : Service() {
     private val h = Handler(Looper.getMainLooper())
     private var armedUntil = 0L
     private lateinit var prefs: android.content.SharedPreferences
+    private val am by lazy { getSystemService(AudioManager::class.java) }
+    private val muted = mutableSetOf<Int>()
+
+    /** Silences the system 'tung' beeps of the speech recognizer, only for the instant they play. */
+    private fun mute(on: Boolean) {
+        if (on) {
+            for (s in listOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_MUSIC)) {
+                try { if (s !in muted && !am.isStreamMute(s)) { am.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, 0); muted += s } } catch (_: Throwable) {}
+            }
+        } else {
+            for (s in muted) { try { am.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Throwable) {} }
+            muted.clear()
+        }
+    }
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -56,18 +71,19 @@ class ListenService : Service() {
     private fun listen() {
         if (!running) return
         sr?.destroy()
+        mute(true)
         sr = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(r: Bundle?) {
                     val t = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (t == null || !process(t)) h.postDelayed({ listen() }, 250)
                 }
-                override fun onError(e: Int) { h.postDelayed({ listen() }, if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 400) }
-                override fun onReadyForSpeech(p: Bundle?) {}
+                override fun onError(e: Int) { mute(false); h.postDelayed({ listen() }, if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 400) }
+                override fun onReadyForSpeech(p: Bundle?) { h.postDelayed({ mute(false) }, 200) }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(v: Float) {}
                 override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() { mute(true) }
                 override fun onPartialResults(p: Bundle?) {}
                 override fun onEvent(t: Int, p: Bundle?) {}
             })
@@ -101,10 +117,11 @@ class ListenService : Service() {
     }
 
     private fun speak(t: String) {
+        mute(false)
         val clean = t.replace(Regex("[*#`_>]"), "")
         if (prefs.getBoolean("speak", true) && ttsReady) tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "u")
         else { Toast.makeText(this, clean, Toast.LENGTH_LONG).show(); h.post { listen() } }
     }
 
-    override fun onDestroy() { running = false; sr?.destroy(); tts?.shutdown(); super.onDestroy() }
+    override fun onDestroy() { mute(false); running = false; sr?.destroy(); tts?.shutdown(); super.onDestroy() }
 }
